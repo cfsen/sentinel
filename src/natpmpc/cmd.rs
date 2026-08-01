@@ -10,9 +10,9 @@ use crate::natpmpc::{
     errors::NATPMPError,
 };
 
-pub fn call_natpmpc(args: &[&str]) -> Result<Output, NATPMPError> {
-    let output = Command::new("/usr/bin/natpmpc")
-        .args(args)
+pub fn call_bin(bin: &str, args: &str) -> Result<Output, NATPMPError> {
+    let output = Command::new(bin)
+        .args(args.split_whitespace())
         .output()
         .map_err(|e| {
             debug!("{}", e);
