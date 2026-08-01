@@ -1,15 +1,19 @@
+#[derive(Clone, PartialEq, Debug)]
 pub enum NATPMPError {
     WIP,
     Extract(ExtractError),
+    FailureThresholdReached,
 }
 impl std::fmt::Display for NATPMPError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NATPMPError::WIP => write!(f, "WIP"),
             NATPMPError::Extract(err) => write!(f, "Extract: {}", err),
+            NATPMPError::FailureThresholdReached => write!(f, "Failure threshold reached"),
         }
     }
 }
+#[derive(Clone, PartialEq, Debug)]
 pub enum ExtractError {
     Undefined,
 
