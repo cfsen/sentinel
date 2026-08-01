@@ -1,6 +1,8 @@
 use log::debug;
 
-#[derive(Clone)]
+use crate::natpmpc::errors::NATPMPError;
+
+#[derive(Clone, PartialEq, Debug)]
 pub struct NATPMPResult {
     pub success: bool,
     pub port: Option<u16>,
@@ -94,6 +96,26 @@ impl std::fmt::Display for Transport {
         match self {
             Transport::TCP => write!(f, "TCP"),
             Transport::UDP => write!(f, "UDP"),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub enum NATPMPMessage {
+    Result(NATPMPResult),
+    Error(NATPMPError),
+    FailureCount(i32),
+    ErrorProcessCall,
+    Undefined,
+}
+impl std::fmt::Display for NATPMPMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NATPMPMessage::Result(_) => write!(f, "NATPMP:Result"),
+            NATPMPMessage::Error(_) => write!(f, "NATPMP:Error"),
+            NATPMPMessage::FailureCount(_) => write!(f, "NATPMP:FailureCount"),
+            NATPMPMessage::ErrorProcessCall => write!(f, "ErrorProcessCall"),
+            NATPMPMessage::Undefined => write!(f, "Undefined"),
         }
     }
 }
