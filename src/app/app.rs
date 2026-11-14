@@ -48,9 +48,23 @@ impl From<NATPMPError> for LogEntity {
 impl From<NATPMPResult> for LogEntity {
     fn from(value: NATPMPResult) -> Self {
         let time = Local::now();
+
+        let port = match value.port {
+            Some(p) => p.to_string(),
+            None => "(no port)".to_string(),
+        };
+
+        let ip = match value.public_ip {
+            Some(ref i) => i.to_string(),
+            None => "(no ip)".to_string(),
+        };
+
         let line = Line::from(vec![
             time.format("%Y-%m-%d %H:%M:%S ").to_string().into(),
-            "OK".into(),
+            "OK ".into(),
+            ip.into(),
+            ":".into(),
+            port.into(),
         ]);
         Self {
             time,
