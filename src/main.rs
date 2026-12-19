@@ -11,10 +11,11 @@ use crate::{
     }, config::config::SentinelConfig, natpmpc::worker
 };
 
-mod natpmpc;
 mod app;
-mod socket;
 mod config;
+mod coordinator;
+mod natpmpc;
+mod socket;
 
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
