@@ -4,82 +4,22 @@ use chrono::{DateTime, Local};
 use crossterm::event::EventStream;
 use futures::StreamExt;
 use ratatui::{
-    DefaultTerminal,
-    Frame,
-    crossterm::event::{
+    DefaultTerminal, Frame, crossterm::event::{
         Event,
         KeyCode,
         KeyEvent,
         KeyEventKind
-    },
-    style::Stylize,
-    symbols::border,
-    text::{
+    }, style::Stylize, symbols::border, text::{
         Line, Text
-    },
-    widgets::{
-        Block, Paragraph, Widget
+    }, widgets::{
+        Block, Paragraph, Widget,
     }
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::{app::ds::ThreadMessage, natpmpc::{ds::{NATPMPMessage, NATPMPResult}, errors::NATPMPError}};
+use crate::{coordinator::data::{LogEntity, LogEntityData, Message, TUIMessage}, natpmpc::ds::NATPMPResult};
 
-#[derive(Debug)]
-struct LogEntity {
-    time: DateTime<Local>,
-    data: LogEntityData,
-    line: Line<'static>,
-}
-impl From<NATPMPError> for LogEntity {
-    fn from(value: NATPMPError) -> Self {
-        let time = Local::now();
-        let line = Line::from(vec![
-            time.format("%Y-%m-%d %H:%M:%S ").to_string().into(),
-            "FAIL".into(),
-        ]);
-        Self {
-            time,
-            data: LogEntityData::Failure(value),
-            line,
-        }
-    }
-}
-impl From<NATPMPResult> for LogEntity {
-    fn from(value: NATPMPResult) -> Self {
-        let time = Local::now();
-
-        let port = match value.port {
-            Some(p) => p.to_string(),
-            None => "(no port)".to_string(),
-        };
-
-        let ip = match value.public_ip {
-            Some(ref i) => i.to_string(),
-            None => "(no ip)".to_string(),
-        };
-
-        let line = Line::from(vec![
-            time.format("%Y-%m-%d %H:%M:%S ").to_string().into(),
-            "OK ".into(),
-            ip.into(),
-            ":".into(),
-            port.into(),
-        ]);
-        Self {
-            time,
-            data: LogEntityData::Success(value),
-            line,
-        }
-    }
-}
-
-
-#[derive(Debug)]
-enum LogEntityData {
-    Success(NATPMPResult),
-    Failure(NATPMPError),
-}
+const G_EVENT_LOG_SIZE: usize = 200;
 
 #[derive(Debug, Default)]
 struct AppData {
@@ -95,14 +35,14 @@ struct AppData {
 #[derive(Debug, Default)]
 pub struct App {
     exit: bool,
-    ndata: AppData,
+    tui_state: AppData,
 }
 impl App {
     pub async fn run(
         &mut self,
         terminal: &mut DefaultTerminal,
-        nat_tx: UnboundedSender<ThreadMessage>, 
-        mut app_rx: UnboundedReceiver<ThreadMessage>
+        tx_coord: UnboundedSender<Message>, 
+        mut rx_app: UnboundedReceiver<Message>
     ) -> io::Result<()> {
         let mut event_stream = EventStream::new();
 
@@ -121,9 +61,9 @@ impl App {
                         _ => {}
                     }
                 }
-                Some(msg) = app_rx.recv() => {
+                Some(msg) = rx_app.recv() => {
                     match msg {
-                        ThreadMessage::NATPMP(natpmpmessage) => self.handle_natpmp_msg(natpmpmessage),
+                        Message::TUI(tui_message) => self.handle_msg(tui_message),
                         _ => {},
                     }
                 }
@@ -136,37 +76,32 @@ impl App {
         frame.render_widget(self, frame.area());
     }
 
-    fn handle_natpmp_msg(&mut self, msg: NATPMPMessage) {
+    fn handle_msg(&mut self, msg: TUIMessage) {
         match msg {
-            NATPMPMessage::Result(natpmpresult) => {
-                self.ndata.current_port = nat_res_to_string(&natpmpresult.port);
-                self.ndata.current_pub_ip = nat_res_to_string(&natpmpresult.public_ip);
-                self.ndata.current_gw = nat_res_to_string(&natpmpresult.gateway);
-                self.ndata.current_epoch = nat_res_to_string(&natpmpresult.epoch);
+            TUIMessage::LogAppend(log_entity) => {
+                match log_entity.data {
+                    LogEntityData::Failure(_) => {
+                        self.tui_state.total_failure_count += 1;
+                    },
+                    LogEntityData::Success(_) => {},
+                };
 
-                self.ndata.event_log.push_back(LogEntity::from(natpmpresult));
-                if self.ndata.event_log.len() >= 200 {
-                    self.ndata.event_log.pop_front();
+                self.tui_state.event_log.push_back(log_entity);
+                if self.tui_state.event_log.len() >= G_EVENT_LOG_SIZE {
+                    self.tui_state.event_log.pop_front();
                 }
-                log::debug!("PMP SUCC");
             },
-            NATPMPMessage::Error(natpmperror) => {
-                self.ndata.event_log.push_back(LogEntity::from(natpmperror));
-                if self.ndata.event_log.len() >= 200 {
-                    self.ndata.event_log.pop_front();
-                }
-                log::debug!("PMP ERROR");
+            TUIMessage::CurrentPort(value) => {
+                self.tui_state.current_port = nat_res_to_string(value); 
             },
-            NATPMPMessage::FailureCount(i) => {
-                self.ndata.total_failure_count += i;
+            TUIMessage::CurrentPublicIP(value) => {
+                self.tui_state.current_pub_ip = nat_res_to_string(value); 
             },
-            NATPMPMessage::ErrorProcessCall => {
-                // TODO: critical, terminate
-                log::debug!("ERROR PROC CALL");
+            TUIMessage::CurrentGateway(value) => {
+                self.tui_state.current_gw = nat_res_to_string(value); 
             },
-            NATPMPMessage::Undefined => {
-                // TODO: remove key
-                log::debug!("ERROR UNDEFINED");
+            TUIMessage::CurrentEpoch(value) => {
+                self.tui_state.current_epoch = nat_res_to_string(value); 
             },
         }
     }
@@ -204,7 +139,7 @@ impl Widget for &App {
                 .title_bottom(instructions.centered())
                 .border_set(border::ROUNDED);
 
-            let lines = self.ndata.event_log.iter().map(|l| l.line.clone()).collect::<Vec<Line>>();
+            let lines = self.tui_state.event_log.iter().map(|l| Line::from(l)).collect::<Vec<Line>>();
             let text = Text::from(lines);
 
             Paragraph::new(text)
@@ -214,7 +149,38 @@ impl Widget for &App {
     }
 }
 
-fn nat_res_to_string<T: std::fmt::Display>(opt: &Option<T>) -> String {
+impl From<&LogEntity> for Line<'static> {
+    fn from(value: &LogEntity) -> Self {
+        match &value.data {
+            LogEntityData::Success(natpmpresult) => {
+                let port = match natpmpresult.port {
+                    Some(p) => p.to_string(),
+                    None => "(no port)".to_string(),
+                };
+
+                let ip = match natpmpresult.public_ip {
+                    Some(ref i) => i.to_string(),
+                    None => "(no ip)".to_string(),
+                };
+
+                Line::from(vec![
+                    value.time.format("%Y-%m-%d %H:%M:%S ").to_string().into(),
+                    "OK ".into(),
+                    ip.into(),
+                    ":".into(),
+                    port.into(),
+                ])
+            },
+            LogEntityData::Failure(natpmperror) => {
+                Line::from(vec![
+                    value.time.format("%Y-%m-%d %H:%M:%S ").to_string().into(),
+                    "FAIL".into(),
+                ])
+            },
+        }
+    }
+}
+fn nat_res_to_string<T: std::fmt::Display>(opt: Option<T>) -> String {
     match opt {
         Some(val) => val.to_string(),
         None => "None".to_string(),
