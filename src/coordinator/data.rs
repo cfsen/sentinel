@@ -1,13 +1,15 @@
 use std::collections::VecDeque;
 use chrono::{DateTime, Local};
 
-use crate::natpmpc::{ds::NATPMPResult, errors::NATPMPError};
+use crate::natpmpc::{ds::{NATPMPMessage, NATPMPResult}, errors::NATPMPError};
 
 const G_EVENT_LOG_SIZE: usize = 200;
 
 #[derive(Debug, Default)]
 pub struct State {
-    pub total_failure_count: i32,
+    // tracks sequential failures to reserve a port, set to 0 on success
+    pub reservation_failures: i32,
+
     pub event_log: VecDeque<LogEntity>,
 
     pub current_port: Option<String>,
@@ -41,6 +43,9 @@ impl State {
         self.event_log.push_back(LogEntity::from(res));
         self.event_log_prune();
     }
+    pub fn update_reservation_failures(&mut self, failures: i32) {
+        self.reservation_failures = failures;
+    }
     fn event_log_prune(&mut self) {
         if self.event_log.len() >= G_EVENT_LOG_SIZE {
             self.event_log.pop_front();
@@ -48,10 +53,10 @@ impl State {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LogEntity {
-    time: DateTime<Local>,
-    data: LogEntityData,
+    pub time: DateTime<Local>,
+    pub data: LogEntityData,
 }
 impl From<NATPMPError> for LogEntity {
     fn from(value: NATPMPError) -> Self {
@@ -70,8 +75,22 @@ impl From<NATPMPResult> for LogEntity {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum LogEntityData {
     Success(NATPMPResult),
     Failure(NATPMPError),
+}
+
+
+pub enum Message {
+    NATPMP(NATPMPMessage),
+    TUI(TUIMessage),
+}
+
+pub enum TUIMessage {
+    LogAppend(LogEntity),
+    CurrentPort(Option<String>),
+    CurrentPublicIP(Option<String>),
+    CurrentGateway(Option<String>),
+    CurrentEpoch(Option<String>),
 }
